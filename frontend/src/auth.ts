@@ -20,23 +20,39 @@ export function getToken() {
   return localStorage.getItem('token') || '';
 }
 
-export function getRoleFromToken(): Role | null {
+function getPayload(): any | null {
   const token = getToken();
   if (!token) return null;
+
   const parts = token.split('.');
   if (parts.length !== 3) return null;
 
   try {
-    const payload = JSON.parse(base64UrlDecode(parts[1]));
-    return payload?.role ?? null;
+    return JSON.parse(base64UrlDecode(parts[1]));
   } catch {
     return null;
   }
 }
 
+/* ===== ROLE ===== */
+
+export function getRoleFromToken(): Role | null {
+  const payload = getPayload();
+  return payload?.role ?? null;
+}
+
 export function isAdmin() {
   return getRoleFromToken() === 'ADMIN';
 }
+
+/* ===== USER ID ===== */
+
+export function getUserId(): number | null {
+  const payload = getPayload();
+  return typeof payload?.sub === 'number' ? payload.sub : null;
+}
+
+/* ===== AUTH ===== */
 
 export function isLoggedIn() {
   return !!getToken();

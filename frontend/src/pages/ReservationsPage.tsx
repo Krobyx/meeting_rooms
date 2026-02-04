@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { getToken, isAdmin } from '../auth';
+import { getToken, isAdmin, getUserId } from '../auth';
 
 const API = import.meta.env.VITE_API_URL;
 
@@ -58,7 +58,9 @@ function fromIsoToDateAndHour(iso: string) {
     const prev = new Date(d);
     prev.setDate(prev.getDate() - 1);
     return {
-      date: `${prev.getFullYear()}-${pad2(prev.getMonth() + 1)}-${pad2(prev.getDate())}`,
+      date: `${prev.getFullYear()}-${pad2(prev.getMonth() + 1)}-${pad2(
+        prev.getDate(),
+      )}`,
       hour: 24,
     };
   }
@@ -78,13 +80,14 @@ function formatDate(iso: string) {
 /** ura: 11:00 */
 function formatHour(iso: string) {
   const d = new Date(iso);
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  return `${String(d.getHours()).padStart(2, '0')}:${String(
+    d.getMinutes(),
+  ).padStart(2, '0')}`;
 }
 
 function roomLabel(rooms: Room[], roomId: number) {
   const r = rooms.find((x) => x.id === roomId);
   if (!r) return `Soba #${roomId}`;
-  // samo ime + nadstropje (location)
   return `${r.name} — ${r.location}`;
 }
 
@@ -100,20 +103,27 @@ export default function ReservationsPage() {
 
   const [date, setDate] = useState(() => {
     const now = new Date();
-    return `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`;
+    return `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(
+      now.getDate(),
+    )}`;
   });
 
   const [startHour, setStartHour] = useState<number>(10);
   const [endHour, setEndHour] = useState<number>(11);
 
-  // REPEAT UI
+  // repeat UI (ustvari 1x na teden)
   const [repeatEnabled, setRepeatEnabled] = useState(false);
   const [repeatWeeks, setRepeatWeeks] = useState<number>(4);
 
   // edit mode
   const [editId, setEditId] = useState<number | null>(null);
 
+  // auth info
   const admin = useMemo(() => isAdmin(), []);
+  const myUserId = useMemo(() => getUserId(), []);
+
+  const canManage = (r: Reservation) =>
+    admin || (myUserId != null && r.userId === myUserId);
 
   async function loadReservations() {
     setLoading(true);
@@ -177,6 +187,7 @@ export default function ReservationsPage() {
         endAt,
       };
 
+      // repeatWeeks pošlji samo ob CREATE (ne pri edit)
       if (!editId && repeatEnabled) body.repeatWeeks = Number(repeatWeeks);
 
       const url = editId
@@ -288,7 +299,7 @@ export default function ReservationsPage() {
               >
                 {hours1to24().map((h) => (
                   <option key={h} value={h}>
-                    {h}:00
+                    {String(h).padStart(2, '0')}:00
                   </option>
                 ))}
               </select>
@@ -302,13 +313,14 @@ export default function ReservationsPage() {
               >
                 {hours1to24().map((h) => (
                   <option key={h} value={h}>
-                    {h}:00
+                    {String(h).padStart(2, '0')}:00
                   </option>
                 ))}
               </select>
             </label>
           </div>
 
+          {/* repeat samo pri CREATE */}
           {!editId && (
             <>
               <label style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
@@ -392,29 +404,16 @@ export default function ReservationsPage() {
                       justifyContent: 'flex-end',
                     }}
                   >
-                    <button type="button" onClick={() => startEdit(r)}>
-                      Edit
-                    </button>
-                    <button type="button" onClick={() => remove(r.id)}>
-                      Delete
-                    </button>
-
-                    {admin && r.recurringId && (
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          const res = await fetch(
-                            `${API}/reservations/series/${r.recurringId}`,
-                            {
-                              method: 'DELETE',
-                              headers: authHeaders(),
-                            },
-                          );
-                          if (res.ok) await loadReservations();
-                        }}
-                      >
-                        Delete series
-                      </button>
+                    {/* ✅ USER vidi gumbe samo na svojih rezervacijah, ADMIN na vseh */}
+                    {canManage(r) && (
+                      <>
+                        <button type="button" onClick={() => startEdit(r)}>
+                          Edit
+                        </button>
+                        <button type="button" onClick={() => remove(r.id)}>
+                          Delete
+                        </button>
+                      </>
                     )}
                   </td>
                 </tr>

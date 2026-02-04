@@ -13,11 +13,19 @@ import { UsersService } from './users.service';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { diskStorage } from 'multer';
 import { extname } from 'path';
+import { Roles } from '../auth/roles.decorator'; // ✅ DODANO
 
 @UseGuards(AuthGuard('jwt'))
 @Controller('users')
 export class UsersController {
   constructor(private users: UsersService) {}
+
+  // ✅ DODANO: ADMIN only - vrne vse userje (brez gesel)
+  @Get()
+  @Roles('ADMIN')
+  findAll() {
+    return this.users.findAll();
+  }
 
   @Get('me')
   me(@Req() req: any) {
@@ -53,7 +61,6 @@ export class UsersController {
     if (!file) throw new BadRequestException('File is required');
 
     const avatarUrl = `/uploads/avatars/${file.filename}`;
-
     return this.users.setAvatar(req.user.userId, avatarUrl);
   }
 }
