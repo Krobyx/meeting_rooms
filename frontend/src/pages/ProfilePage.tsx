@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react';
-import { getToken } from '../auth';
 import { useNavigate } from 'react-router-dom';
-
-const API = import.meta.env.VITE_API_URL;
+import { API_URL, api, getApiErrorMessage } from '../api';
+import { clearToken } from '../auth';
 
 type Me = {
   id: number;
@@ -12,11 +11,6 @@ type Me = {
   avatarUrl: string | null;
   createdAt: string;
 };
-
-function authHeaderOnly() {
-  const token = getToken();
-  return { Authorization: `Bearer ${token}` };
-}
 
 export default function ProfilePage() {
   const nav = useNavigate();
@@ -30,19 +24,15 @@ export default function ProfilePage() {
   async function loadMe() {
     setError('');
     try {
-      const res = await fetch(`${API}/users/me`, {
-        headers: authHeaderOnly(),
-      });
-      if (!res.ok) throw new Error(await res.text());
-      setMe(await res.json());
-    } catch {
-      setError('Ne morem naložiti profila.');
+      const res = await api.get<Me>('/users/me');
+      setMe(res.data);
+    } catch (e) {
+      setError(getApiErrorMessage(e, 'Ne morem naložiti profila.'));
     }
   }
 
   useEffect(() => {
     loadMe();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   async function uploadAvatar() {
@@ -59,30 +49,23 @@ export default function ProfilePage() {
       const fd = new FormData();
       fd.append('file', file);
 
-      const res = await fetch(`${API}/users/me/avatar`, {
-        method: 'POST',
-        headers: authHeaderOnly(), // NE dodajaj Content-Type
-        body: fd,
-      });
-
-      if (!res.ok) throw new Error(await res.text());
-
+      const res = await api.post<Me>('/users/me/avatar', fd);
+      setMe(res.data);
       setMsg('Avatar uspešno naložen.');
       setFile(null);
-      await loadMe();
-    } catch {
-      setError('Nalaganje avatarja ni uspelo.');
+    } catch (e) {
+      setError(getApiErrorMessage(e, 'Nalaganje avatarja ni uspelo.'));
     } finally {
       setLoading(false);
     }
   }
 
   function logout() {
-    localStorage.removeItem('token');
+    clearToken();
     nav('/login');
   }
 
-  const avatarSrc = me?.avatarUrl ? `${API}${me.avatarUrl}` : '';
+  const avatarSrc = me?.avatarUrl ? `${API_URL}${me.avatarUrl}` : '';
 
   return (
     <div>
@@ -90,7 +73,11 @@ export default function ProfilePage() {
 
       <div className="card" style={{ display: 'grid', gap: 16 }}>
         {!me ? (
-          <p>Nalaganje...</p>
+          error ? (
+            <p style={{ color: 'crimson' }}>{error}</p>
+          ) : (
+            <p>Nalaganje...</p>
+          )
         ) : (
           <>
             {/* HEADER */}
@@ -125,6 +112,7 @@ export default function ProfilePage() {
               <div style={{ display: 'grid', gap: 4 }}>
                 <div style={{ fontSize: 18, fontWeight: 700 }}>{me.name}</div>
                 <div style={{ opacity: 0.8 }}>{me.email}</div>
+                <div style={{ fontSize: 12, opacity: 0.7 }}>{me.role}</div>
               </div>
             </div>
 

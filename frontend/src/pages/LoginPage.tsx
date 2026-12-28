@@ -1,62 +1,74 @@
 import { useState } from 'react';
-import { api } from '../api';
-import { useNavigate } from 'react-router-dom';
-
-function parseJwt(token: string) {
-  try {
-    const base64 = token.split('.')[1];
-    const json = atob(base64);
-    return JSON.parse(json);
-  } catch {
-    return null;
-  }
-}
+import { Link, useNavigate } from 'react-router-dom';
+import { api, getApiErrorMessage } from '../api';
+import { getRoleFromToken, setToken } from '../auth';
 
 export default function LoginPage() {
   const nav = useNavigate();
-  const [email, setEmail] = useState('anze@test.com');
-  const [password, setPassword] = useState('123456');
-  const [msg, setMsg] = useState<string>('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [msg, setMsg] = useState('');
 
   const login = async () => {
     setMsg('');
+    if (!email.trim() || !password) {
+      setMsg('Vpiši email in geslo.');
+      return;
+    }
+
+    setLoading(true);
     try {
-      const res = await api.post('/auth/login', { email, password });
+      const res = await api.post('/auth/login', {
+        email: email.trim(),
+        password,
+      });
 
-      const token = res.data.access_token;
-      localStorage.setItem('token', token);
+      setToken(res.data.access_token);
 
-      // ⬇️ preberi role iz JWT
-      const payload = parseJwt(token);
-
-      if (payload?.role === 'ADMIN') {
+      if (getRoleFromToken() === 'ADMIN') {
         nav('/rooms');
       } else {
         nav('/reservations');
       }
-    } catch (e: any) {
-      setMsg(e?.response?.data?.message ?? 'Login failed');
+    } catch (e) {
+      setMsg(getApiErrorMessage(e, 'Prijava ni uspela.'));
+    } finally {
+      setLoading(false);
     }
   };
 
   return (
-    <div>
-      <h3>Login</h3>
-      <div style={{ display: 'grid', gap: 8, maxWidth: 360 }}>
+    <div className="card" style={{ maxWidth: 420 }}>
+      <h2>Prijava</h2>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          login();
+        }}
+      >
         <input
           value={email}
           onChange={(e) => setEmail(e.target.value)}
-          placeholder="email"
+          placeholder="Email"
+          type="email"
+          autoComplete="email"
         />
         <input
           value={password}
           onChange={(e) => setPassword(e.target.value)}
-          placeholder="password"
+          placeholder="Geslo"
           type="password"
+          autoComplete="current-password"
         />
-        <button onClick={login}>Login</button>
-        {msg && <div style={{ color: 'crimson' }}>{String(msg)}</div>}
-      </div>
+        <button type="submit" disabled={loading}>
+          {loading ? 'Prijavljam...' : 'Prijava'}
+        </button>
+      </form>
+      {msg && <p style={{ color: 'crimson' }}>{msg}</p>}
+      <p style={{ marginTop: 12 }}>
+        Nimaš računa? <Link to="/register">Registracija</Link>
+      </p>
     </div>
   );
 }

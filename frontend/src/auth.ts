@@ -1,5 +1,7 @@
 export type Role = 'ADMIN' | 'USER';
 
+const TOKEN_KEY = 'token';
+
 function base64UrlDecode(input: string) {
   const base64 = input.replace(/-/g, '+').replace(/_/g, '/');
   const pad = '='.repeat((4 - (base64.length % 4)) % 4);
@@ -17,10 +19,24 @@ function base64UrlDecode(input: string) {
 }
 
 export function getToken() {
-  return localStorage.getItem('token') || '';
+  return localStorage.getItem(TOKEN_KEY) || '';
 }
 
-function getPayload(): any | null {
+export function setToken(token: string) {
+  localStorage.setItem(TOKEN_KEY, token);
+}
+
+export function clearToken() {
+  localStorage.removeItem(TOKEN_KEY);
+}
+
+type JwtPayload = {
+  sub?: number;
+  role?: Role;
+  exp?: number;
+};
+
+function getPayload(): JwtPayload | null {
   const token = getToken();
   if (!token) return null;
 
@@ -28,17 +44,24 @@ function getPayload(): any | null {
   if (parts.length !== 3) return null;
 
   try {
-    return JSON.parse(base64UrlDecode(parts[1]));
+    return JSON.parse(base64UrlDecode(parts[1])) as JwtPayload;
   } catch {
     return null;
   }
 }
 
+export function isTokenExpired(): boolean {
+  const payload = getPayload();
+  if (!payload) return true;
+  if (typeof payload.exp !== 'number') return false;
+  return payload.exp * 1000 <= Date.now();
+}
+
 /* ===== ROLE ===== */
 
 export function getRoleFromToken(): Role | null {
-  const payload = getPayload();
-  return payload?.role ?? null;
+  if (isTokenExpired()) return null;
+  return getPayload()?.role ?? null;
 }
 
 export function isAdmin() {
@@ -48,12 +71,19 @@ export function isAdmin() {
 /* ===== USER ID ===== */
 
 export function getUserId(): number | null {
-  const payload = getPayload();
-  return typeof payload?.sub === 'number' ? payload.sub : null;
+  if (isTokenExpired()) return null;
+  const sub = getPayload()?.sub;
+  return typeof sub === 'number' ? sub : null;
 }
 
 /* ===== AUTH ===== */
 
 export function isLoggedIn() {
-  return !!getToken();
+  const token = getToken();
+  if (!token) return false;
+  if (isTokenExpired()) {
+    clearToken();
+    return false;
+  }
+  return true;
 }

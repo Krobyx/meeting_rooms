@@ -1,7 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
-import { getToken, isAdmin, getUserId } from '../auth';
+import { api, getApiErrorMessage } from '../api';
+import { isAdmin, getUserId } from '../auth';
 
-const API = import.meta.env.VITE_API_URL;
+type ReservationUser = {
+  id: number;
+  name: string;
+  email: string;
+  role: 'ADMIN' | 'USER';
+};
 
 type Reservation = {
   id: number;
@@ -11,24 +17,21 @@ type Reservation = {
   roomId: number;
   userId: number;
   recurringId?: string | null;
+  user?: ReservationUser;
 };
 
 type Room = {
   id: number;
   name: string;
   capacity: number;
-  location: string;
+  location: string | null;
 };
 
-function authHeaders() {
-  const token = getToken();
-  return {
-    'Content-Type': 'application/json',
-    Authorization: `Bearer ${token}`,
-  };
+function startHours() {
+  return Array.from({ length: 24 }, (_, i) => i);
 }
 
-function hours1to24() {
+function endHours() {
   return Array.from({ length: 24 }, (_, i) => i + 1);
 }
 
@@ -50,11 +53,11 @@ function pad2(n: number) {
   return String(n).padStart(2, '0');
 }
 
-function fromIsoToDateAndHour(iso: string) {
+function fromIsoToDateAndHour(iso: string, isEnd: boolean) {
   const d = new Date(iso);
   const h = d.getHours();
 
-  if (h === 0) {
+  if (isEnd && h === 0) {
     const prev = new Date(d);
     prev.setDate(prev.getDate() - 1);
     return {
@@ -71,24 +74,22 @@ function fromIsoToDateAndHour(iso: string) {
   };
 }
 
-/** datum: 1.05.2026 */
+/** datum: 01.05.2026 */
 function formatDate(iso: string) {
   const d = new Date(iso);
-  return `${d.getDate()}.${d.getMonth() + 1}.${d.getFullYear()}`;
+  return `${pad2(d.getDate())}.${pad2(d.getMonth() + 1)}.${d.getFullYear()}`;
 }
 
 /** ura: 11:00 */
 function formatHour(iso: string) {
   const d = new Date(iso);
-  return `${String(d.getHours()).padStart(2, '0')}:${String(
-    d.getMinutes(),
-  ).padStart(2, '0')}`;
+  return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
 }
 
 function roomLabel(rooms: Room[], roomId: number) {
   const r = rooms.find((x) => x.id === roomId);
   if (!r) return `Soba #${roomId}`;
-  return `${r.name} — ${r.location}`;
+  return r.location ? `${r.name} — ${r.location}` : r.name;
 }
 
 export default function ReservationsPage() {
@@ -129,13 +130,10 @@ export default function ReservationsPage() {
     setLoading(true);
     setError('');
     try {
-      const res = await fetch(`${API}/reservations`, {
-        headers: authHeaders(),
-      });
-      if (!res.ok) throw new Error(await res.text());
-      setItems(await res.json());
-    } catch {
-      setError('Napaka pri nalaganju rezervacij');
+      const res = await api.get<Reservation[]>('/reservations');
+      setItems(res.data);
+    } catch (e) {
+      setError(getApiErrorMessage(e, 'Napaka pri nalaganju rezervacij.'));
     } finally {
       setLoading(false);
     }
@@ -143,15 +141,11 @@ export default function ReservationsPage() {
 
   async function loadRooms() {
     try {
-      const res = await fetch(`${API}/rooms`, { headers: authHeaders() });
-      if (!res.ok) throw new Error(await res.text());
-
-      const data: Room[] = await res.json();
-      setRooms(data);
-
-      if (data.length > 0 && roomId === '') setRoomId(data[0].id);
-    } catch {
-      setError('Ne morem naložiti sob (morda nimaš pravic za GET /rooms).');
+      const res = await api.get<Room[]>('/rooms');
+      setRooms(res.data);
+      if (res.data.length > 0 && roomId === '') setRoomId(res.data[0].id);
+    } catch (e) {
+      setError(getApiErrorMessage(e, 'Ne morem naložiti sob.'));
     }
   }
 
@@ -180,9 +174,9 @@ export default function ReservationsPage() {
       const startAt = toIsoFromDateAndHour(date, startHour);
       const endAt = toIsoFromDateAndHour(date, endHour);
 
-      const body: any = {
+      const body: Record<string, unknown> = {
         roomId: Number(roomId),
-        title,
+        title: title.trim(),
         startAt,
         endAt,
       };
@@ -190,47 +184,52 @@ export default function ReservationsPage() {
       // repeatWeeks pošlji samo ob CREATE (ne pri edit)
       if (!editId && repeatEnabled) body.repeatWeeks = Number(repeatWeeks);
 
-      const url = editId
-        ? `${API}/reservations/${editId}`
-        : `${API}/reservations`;
-      const method = editId ? 'PATCH' : 'POST';
-
-      const res = await fetch(url, {
-        method,
-        headers: authHeaders(),
-        body: JSON.stringify(body),
-      });
-
-      if (!res.ok) throw new Error(await res.text());
+      if (editId) {
+        await api.patch(`/reservations/${editId}`, body);
+      } else {
+        await api.post('/reservations', body);
+      }
 
       resetForm();
       await loadReservations();
-    } catch {
-      setError('Napaka pri shranjevanju rezervacije');
+    } catch (e) {
+      setError(getApiErrorMessage(e, 'Napaka pri shranjevanju rezervacije.'));
     }
   }
 
   async function remove(id: number) {
     setError('');
+    if (!confirm('Res želiš izbrisati to rezervacijo?')) return;
+
     try {
-      const res = await fetch(`${API}/reservations/${id}`, {
-        method: 'DELETE',
-        headers: authHeaders(),
-      });
-      if (!res.ok) throw new Error(await res.text());
+      await api.delete(`/reservations/${id}`);
+      if (editId === id) resetForm();
       await loadReservations();
-    } catch {
-      setError('Brisanje ni uspelo');
+    } catch (e) {
+      setError(getApiErrorMessage(e, 'Brisanje ni uspelo.'));
+    }
+  }
+
+  async function removeSeries(recurringId: string) {
+    setError('');
+    if (!confirm('Res želiš izbrisati celotno ponavljajočo serijo?')) return;
+
+    try {
+      await api.delete(`/reservations/series/${recurringId}`);
+      await loadReservations();
+    } catch (e) {
+      setError(getApiErrorMessage(e, 'Brisanje serije ni uspelo.'));
     }
   }
 
   function startEdit(r: Reservation) {
+    setError('');
     setEditId(r.id);
     setRoomId(r.roomId);
     setTitle(r.title);
 
-    const s = fromIsoToDateAndHour(r.startAt);
-    const e = fromIsoToDateAndHour(r.endAt);
+    const s = fromIsoToDateAndHour(r.startAt, false);
+    const e = fromIsoToDateAndHour(r.endAt, true);
 
     setDate(s.date);
     setStartHour(s.hour);
@@ -266,7 +265,7 @@ export default function ReservationsPage() {
               ) : (
                 rooms.map((r) => (
                   <option key={r.id} value={r.id}>
-                    {r.name} — {r.location}
+                    {r.location ? `${r.name} — ${r.location}` : r.name}
                   </option>
                 ))
               )}
@@ -292,14 +291,14 @@ export default function ReservationsPage() {
             style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}
           >
             <label style={{ display: 'grid', gap: 6 }}>
-              Začetek (ura 1–24)
+              Začetek (ura 0–23)
               <select
                 value={startHour}
                 onChange={(e) => setStartHour(Number(e.target.value))}
               >
-                {hours1to24().map((h) => (
+                {startHours().map((h) => (
                   <option key={h} value={h}>
-                    {String(h).padStart(2, '0')}:00
+                    {pad2(h)}:00
                   </option>
                 ))}
               </select>
@@ -311,9 +310,9 @@ export default function ReservationsPage() {
                 value={endHour}
                 onChange={(e) => setEndHour(Number(e.target.value))}
               >
-                {hours1to24().map((h) => (
+                {endHours().map((h) => (
                   <option key={h} value={h}>
-                    {String(h).padStart(2, '0')}:00
+                    {pad2(h)}:00
                   </option>
                 ))}
               </select>
@@ -381,6 +380,7 @@ export default function ReservationsPage() {
               <tr style={{ textAlign: 'left' }}>
                 <th>Naslov</th>
                 <th>Soba</th>
+                <th>Uporabnik</th>
                 <th>Datum</th>
                 <th>Ura</th>
                 <th></th>
@@ -392,6 +392,7 @@ export default function ReservationsPage() {
                 <tr key={r.id} style={{ borderTop: '1px solid #eee' }}>
                   <td>{r.title}</td>
                   <td>{roomLabel(rooms, r.roomId)}</td>
+                  <td>{r.user?.name ?? `#${r.userId}`}</td>
                   <td>{formatDate(r.startAt)}</td>
                   <td>
                     {formatHour(r.startAt)} – {formatHour(r.endAt)}
@@ -404,7 +405,7 @@ export default function ReservationsPage() {
                       justifyContent: 'flex-end',
                     }}
                   >
-                    {/* ✅ USER vidi gumbe samo na svojih rezervacijah, ADMIN na vseh */}
+                    {/* USER vidi gumbe samo na svojih rezervacijah, ADMIN na vseh */}
                     {canManage(r) && (
                       <>
                         <button type="button" onClick={() => startEdit(r)}>
@@ -413,6 +414,15 @@ export default function ReservationsPage() {
                         <button type="button" onClick={() => remove(r.id)}>
                           Delete
                         </button>
+                        {r.recurringId && (
+                          <button
+                            type="button"
+                            onClick={() => removeSeries(r.recurringId!)}
+                            style={{ background: 'crimson' }}
+                          >
+                            Serija
+                          </button>
+                        )}
                       </>
                     )}
                   </td>
@@ -421,7 +431,7 @@ export default function ReservationsPage() {
 
               {items.length === 0 && (
                 <tr>
-                  <td colSpan={5} style={{ padding: 12, opacity: 0.7 }}>
+                  <td colSpan={6} style={{ padding: 12, opacity: 0.7 }}>
                     Ni rezervacij.
                   </td>
                 </tr>

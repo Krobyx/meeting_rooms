@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-
-const API = import.meta.env.VITE_API_URL;
+import { api, getApiErrorMessage } from '../api';
 
 export default function RegisterPage() {
   const nav = useNavigate();
@@ -15,44 +14,31 @@ export default function RegisterPage() {
 
   async function register() {
     setError('');
+
+    if (!name.trim()) return setError('Vpiši ime');
+    if (!email.trim()) return setError('Vpiši email');
+    if (password.length < 6)
+      return setError('Geslo mora imeti vsaj 6 znakov');
+
     setLoading(true);
-
     try {
-      if (!name.trim()) return setError('Vpiši ime');
-      if (!email.trim()) return setError('Vpiši email');
-      if (password.length < 6)
-        return setError('Geslo mora imeti vsaj 6 znakov');
-
-      const res = await fetch(`${API}/auth/register`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, email, password }),
+      await api.post('/auth/register', {
+        name: name.trim(),
+        email: email.trim(),
+        password,
       });
-
-      if (!res.ok) {
-        // backend običajno vrne JSON ali text
-        let msg = 'Registracija ni uspela';
-        try {
-          const data = await res.json();
-          msg = data?.message || msg;
-          if (Array.isArray(msg)) msg = msg.join(', ');
-        } catch {
-          msg = await res.text();
-        }
-        throw new Error(msg);
-      }
 
       // po registraciji preusmeri na login
       nav('/login');
-    } catch (e: any) {
-      setError(e.message || 'Registracija ni uspela');
+    } catch (e) {
+      setError(getApiErrorMessage(e, 'Registracija ni uspela'));
     } finally {
       setLoading(false);
     }
   }
 
   return (
-    <div className="card">
+    <div className="card" style={{ maxWidth: 420 }}>
       <h2>Registracija</h2>
 
       <form
@@ -65,6 +51,7 @@ export default function RegisterPage() {
           value={name}
           onChange={(e) => setName(e.target.value)}
           placeholder="Ime"
+          autoComplete="name"
         />
 
         <input
@@ -72,6 +59,7 @@ export default function RegisterPage() {
           onChange={(e) => setEmail(e.target.value)}
           placeholder="Email"
           type="email"
+          autoComplete="email"
         />
 
         <input
@@ -79,6 +67,7 @@ export default function RegisterPage() {
           onChange={(e) => setPassword(e.target.value)}
           placeholder="Geslo (min 6)"
           type="password"
+          autoComplete="new-password"
         />
 
         <button type="submit" disabled={loading}>

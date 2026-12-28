@@ -1,22 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
-import { getToken, isAdmin } from '../auth';
-
-const API = import.meta.env.VITE_API_URL;
+import { api, getApiErrorMessage } from '../api';
+import { isAdmin } from '../auth';
 
 type Room = {
   id: number;
   name: string;
   capacity: number;
-  location: string;
+  location: string | null;
 };
-
-function authHeaders() {
-  const token = getToken();
-  return {
-    'Content-Type': 'application/json',
-    Authorization: `Bearer ${token}`,
-  };
-}
 
 export default function RoomsPage() {
   const admin = useMemo(() => isAdmin(), []);
@@ -26,6 +17,7 @@ export default function RoomsPage() {
   const [loading, setLoading] = useState(false);
 
   // form
+  const [editId, setEditId] = useState<number | null>(null);
   const [name, setName] = useState('');
   const [capacity, setCapacity] = useState('10');
   const [location, setLocation] = useState('');
@@ -34,11 +26,10 @@ export default function RoomsPage() {
     setLoading(true);
     setError('');
     try {
-      const res = await fetch(`${API}/rooms`, { headers: authHeaders() });
-      if (!res.ok) throw new Error(await res.text());
-      setRooms(await res.json());
-    } catch {
-      setError('Napaka pri nalaganju sob');
+      const res = await api.get<Room[]>('/rooms');
+      setRooms(res.data);
+    } catch (e) {
+      setError(getApiErrorMessage(e, 'Napaka pri nalaganju sob.'));
     } finally {
       setLoading(false);
     }
@@ -46,61 +37,72 @@ export default function RoomsPage() {
 
   useEffect(() => {
     load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  async function createRoom() {
+  function resetForm() {
+    setEditId(null);
+    setName('');
+    setCapacity('10');
+    setLocation('');
+  }
+
+  function startEdit(r: Room) {
     setError('');
+    setEditId(r.id);
+    setName(r.name);
+    setCapacity(String(r.capacity));
+    setLocation(r.location ?? '');
+  }
+
+  async function saveRoom() {
+    setError('');
+    const parsedCapacity = Number(capacity);
+
+    if (!name.trim()) return setError('Vpiši ime sobe');
+    if (!Number.isInteger(parsedCapacity) || parsedCapacity < 1) {
+      return setError('Kapaciteta mora biti celo število vsaj 1');
+    }
+
+    const payload = {
+      name: name.trim(),
+      capacity: parsedCapacity,
+      ...(location.trim() ? { location: location.trim() } : {}),
+    };
+
     try {
-      if (!name.trim()) return setError('Vpiši ime sobe');
-      if (!location.trim()) return setError('Vpiši lokacijo / nadstropje');
+      if (editId !== null) {
+        await api.patch(`/rooms/${editId}`, payload);
+      } else {
+        await api.post('/rooms', payload);
+      }
 
-      const res = await fetch(`${API}/rooms`, {
-        method: 'POST',
-        headers: authHeaders(),
-        body: JSON.stringify({
-          name,
-          capacity: Number(capacity),
-          location,
-        }),
-      });
-
-      if (!res.ok) throw new Error(await res.text());
-
-      setName('');
-      setCapacity('10');
-      setLocation('');
+      resetForm();
       await load();
-    } catch (e: any) {
-      // če nisi admin, bo backend vrnil 403
+    } catch (e) {
       setError(
-        e?.message?.includes('Forbidden')
-          ? 'Nimaš pravic (samo ADMIN lahko dodaja sobe).'
-          : 'Napaka pri ustvarjanju sobe',
+        getApiErrorMessage(
+          e,
+          editId !== null
+            ? 'Napaka pri posodabljanju sobe.'
+            : 'Napaka pri ustvarjanju sobe.',
+        ),
       );
     }
   }
 
   async function deleteRoom(id: number) {
     setError('');
-    const ok = confirm('Res želiš izbrisati to sobo?');
+    const ok = confirm(
+      'Res želiš izbrisati to sobo? Izbrisane bodo tudi vse njene rezervacije.',
+    );
     if (!ok) return;
 
     try {
-      const res = await fetch(`${API}/rooms/${id}`, {
-        method: 'DELETE',
-        headers: authHeaders(),
-      });
-
-      if (!res.ok) throw new Error(await res.text());
-
+      await api.delete(`/rooms/${id}`);
+      if (editId === id) resetForm();
       await load();
-    } catch (e: any) {
-      setError(
-        e?.message?.includes('Forbidden')
-          ? 'Nimaš pravic (samo ADMIN lahko briše sobe).'
-          : 'Brisanje sobe ni uspelo',
-      );
+    } catch (e) {
+      setError(getApiErrorMessage(e, 'Brisanje sobe ni uspelo.'));
     }
   }
 
@@ -108,14 +110,18 @@ export default function RoomsPage() {
     <div>
       <h2>Sobe</h2>
 
+      {error && (
+        <p style={{ color: 'crimson', marginBottom: '1rem' }}>{error}</p>
+      )}
+
       {admin && (
         <div className="card">
-          <h3>Dodaj sobo</h3>
+          <h3>{editId !== null ? `Uredi sobo #${editId}` : 'Dodaj sobo'}</h3>
 
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              createRoom();
+              saveRoom();
             }}
           >
             <input
@@ -124,6 +130,8 @@ export default function RoomsPage() {
               placeholder="Ime sobe"
             />
             <input
+              type="number"
+              min={1}
               value={capacity}
               onChange={(e) => setCapacity(e.target.value)}
               placeholder="Kapaciteta"
@@ -134,10 +142,15 @@ export default function RoomsPage() {
               placeholder="Lokacija (npr. 1. nadstropje)"
             />
 
-            <button type="submit">Create</button>
+            <button type="submit">
+              {editId !== null ? 'Shrani' : 'Ustvari'}
+            </button>
+            {editId !== null && (
+              <button type="button" onClick={resetForm}>
+                Prekliči
+              </button>
+            )}
           </form>
-
-          {error && <p style={{ color: 'crimson' }}>{error}</p>}
         </div>
       )}
 
@@ -147,8 +160,6 @@ export default function RoomsPage() {
         <p>Nalaganje...</p>
       ) : (
         <div className="card">
-          {error && <p style={{ color: 'crimson' }}>{error}</p>}
-
           <table style={{ width: '100%', borderCollapse: 'collapse' }}>
             <thead>
               <tr style={{ textAlign: 'left' }}>
@@ -163,16 +174,27 @@ export default function RoomsPage() {
                 <tr key={r.id} style={{ borderTop: '1px solid #eee' }}>
                   <td>{r.name}</td>
                   <td>{r.capacity}</td>
-                  <td>{r.location}</td>
-                  <td style={{ textAlign: 'right' }}>
+                  <td>{r.location || '—'}</td>
+                  <td
+                    style={{
+                      display: 'flex',
+                      gap: 8,
+                      justifyContent: 'flex-end',
+                    }}
+                  >
                     {admin && (
-                      <button
-                        type="button"
-                        onClick={() => deleteRoom(r.id)}
-                        style={{ background: 'crimson' }}
-                      >
-                        Delete
-                      </button>
+                      <>
+                        <button type="button" onClick={() => startEdit(r)}>
+                          Uredi
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => deleteRoom(r.id)}
+                          style={{ background: 'crimson' }}
+                        >
+                          Delete
+                        </button>
+                      </>
                     )}
                   </td>
                 </tr>

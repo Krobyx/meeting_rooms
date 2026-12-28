@@ -1,4 +1,4 @@
-import { Link, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
+import { Link, Navigate, Route, Routes } from 'react-router-dom';
 import LoginPage from './pages/LoginPage';
 import RoomsPage from './pages/RoomsPage';
 import ReservationsPage from './pages/ReservationsPage';
@@ -18,14 +18,8 @@ function AdminOnly({ children }: { children: React.ReactNode }) {
 }
 
 export default function App() {
-  const nav = useNavigate();
-  const token = localStorage.getItem('token');
-  const admin = isAdmin();
-
-  const logout = () => {
-    localStorage.removeItem('token');
-    nav('/login');
-  };
+  const loggedIn = isLoggedIn();
+  const admin = loggedIn && isAdmin();
 
   return (
     <div className="container">
@@ -35,19 +29,15 @@ export default function App() {
         {/* Rooms link vidi samo ADMIN */}
         {admin && <Link to="/rooms">Rooms</Link>}
 
-        <Link to="/reservations">Reservations</Link>
+        {loggedIn && <Link to="/reservations">Reservations</Link>}
 
-        {!token ? (
+        {!loggedIn ? (
           <>
             <Link to="/login">Login</Link>
             <Link to="/register">Register</Link>
           </>
         ) : (
-          <>
-            <Link to="/profile">Profil</Link>
-            {/* če želiš, lahko logout pustiš samo na profilu – ali pa tudi tukaj */}
-            {/* <button onClick={logout}>Logout</button> */}
-          </>
+          <Link to="/profile">Profil</Link>
         )}
       </header>
 
@@ -84,7 +74,12 @@ export default function App() {
 
         <Route
           path="*"
-          element={<Navigate to={admin ? '/rooms' : '/reservations'} replace />}
+          element={
+            <Navigate
+              to={!loggedIn ? '/login' : admin ? '/rooms' : '/reservations'}
+              replace
+            />
+          }
         />
       </Routes>
     </div>
