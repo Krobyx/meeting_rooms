@@ -5,22 +5,22 @@ import {
   Post,
   Req,
   UploadedFile,
-  UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
-import { AuthGuard } from '@nestjs/passport';
 import { UsersService } from './users.service';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { diskStorage } from 'multer';
 import { extname } from 'path';
-import { Roles } from '../auth/roles.decorator'; // ✅ DODANO
+import { Roles } from '../auth/roles.decorator';
 
-@UseGuards(AuthGuard('jwt'))
+const ALLOWED_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+const ALLOWED_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.webp'];
+
 @Controller('users')
 export class UsersController {
   constructor(private users: UsersService) {}
 
-  // ✅ DODANO: ADMIN only - vrne vse userje (brez gesel)
+  // ADMIN only - vrne vse userje (brez gesel)
   @Get()
   @Roles('ADMIN')
   findAll() {
@@ -44,9 +44,10 @@ export class UsersController {
       }),
       limits: { fileSize: 2 * 1024 * 1024 }, // 2MB
       fileFilter: (req, file, cb) => {
-        const ok = ['image/jpeg', 'image/png', 'image/webp'].includes(
-          file.mimetype,
-        );
+        const ext = extname(file.originalname).toLowerCase();
+        const ok =
+          ALLOWED_MIME_TYPES.includes(file.mimetype) &&
+          ALLOWED_EXTENSIONS.includes(ext);
         cb(
           ok ? null : new BadRequestException('Only JPG/PNG/WEBP allowed'),
           ok,

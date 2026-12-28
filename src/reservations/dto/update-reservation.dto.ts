@@ -1,4 +1,11 @@
-import { IsDateString, IsInt, IsOptional, IsString } from 'class-validator';
+import { Transform } from 'class-transformer';
+import {
+  IsDateString,
+  IsInt,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+} from 'class-validator';
 
 export class UpdateReservationDto {
   @IsOptional()
@@ -6,7 +13,9 @@ export class UpdateReservationDto {
   roomId?: number;
 
   @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
+  @IsNotEmpty()
   title?: string;
 
   @IsOptional()
